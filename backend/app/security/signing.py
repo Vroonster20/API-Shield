@@ -22,7 +22,7 @@ def createSignature(request_body,route:bytes):
     signature = hmac.new(bytes.fromhex(hex_secret),request_body + route,hashlib.sha256).hexdigest()
     return signature
 
-def validateKey(given_sig:str|None,request_body:bytes):
+def validateSignature(given_sig:str|None,request_body:bytes):
     if given_sig is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
