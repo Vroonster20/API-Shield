@@ -102,7 +102,7 @@ def test_missing_gateway_signature(monkeypatch,customer_id = 579):
     forward = AsyncMock()
     monkeypatch.setattr(target_main.client, "get", forward)
     response = target_client.get(f"/orders",params=params)
-    assert response.status_code == 401
+    assert response.status_code == 403
     forward.assert_not_awaited()
 
 def test_invalid_gateway_signature(monkeypatch,customer_id = 579):
@@ -119,7 +119,7 @@ def test_invalid_gateway_signature(monkeypatch,customer_id = 579):
     forward = AsyncMock()
     monkeypatch.setattr(target_main.client, "get", forward)
     response = target_client.get(f"/orders",params=params,headers=headers)
-    assert response.status_code == 401
+    assert response.status_code == 403
     forward.assert_not_awaited()
 
 def test_signature_with_invalid_route(monkeypatch,customer_id = 579):
@@ -135,5 +135,5 @@ def test_signature_with_invalid_route(monkeypatch,customer_id = 579):
     forward = AsyncMock()
     monkeypatch.setattr(target_main.client, "get", forward)
     response = target_client.get(f"/orders",params=params,headers=headers)
-    assert response.status_code == 401
+    assert response.status_code == 403
     forward.assert_not_awaited()

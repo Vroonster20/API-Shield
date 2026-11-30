@@ -22,10 +22,10 @@ def createSignature(request_body,route:bytes):
     signature = hmac.new(bytes.fromhex(hex_secret),request_body + route,hashlib.sha256).hexdigest()
     return signature
 
-def validateKey(given_sig,request_body):
+def validateKey(given_sig:str|None,request_body:bytes):
     if given_sig is None:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
+            status_code=status.HTTP_403_FORBIDDEN,
             detail = "no signature in request headers"
         )
     current_file = os.path.abspath(__file__)
@@ -46,6 +46,6 @@ def validateKey(given_sig,request_body):
     verify_hmac = hmac.compare_digest(computed_hmac,given_sig)
     if not verify_hmac:
         raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED, 
+        status_code=status.HTTP_403_FORBIDDEN, 
         detail="Signature not accepted"
     )
