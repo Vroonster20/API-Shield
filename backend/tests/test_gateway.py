@@ -5,11 +5,14 @@ the full chain (ban check -> rate limit -> validation -> forward -> log).
 from unittest.mock import AsyncMock
 
 import httpx
+import pytest
 import secrets
 import hmac
 import hashlib
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
+from app.db import database
 from app.routes import gateway
 from app.security.signing import createSignature
 from target import target_main
@@ -21,6 +24,13 @@ client = TestClient(app)
 target_client = TestClient(target_main.app)
 
 
+@pytest.fixture(autouse=True)
+def gateway_test_environment(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "db_path", str(tmp_path / "shield.db"))
+    monkeypatch.setenv("SHARED_SECRET_KEY", "ab" * 32)
+    database.create_tables()
+
+
 def test_banned_ip_is_blocked_before_rate_limit_check(monkeypatch,customer_id:int=579):
     rate_limit = AsyncMock()
     monkeypatch.setattr(gateway, "is_banned", lambda ip: True)
@@ -29,10 +39,27 @@ def test_banned_ip_is_blocked_before_rate_limit_check(monkeypatch,customer_id:in
         "Customer ID":customer_id
     }
 
-    response = client.get(f"/gateway/orders",params=params)
+    response = client.get("/gateway/orders",params=params)
 
     assert response.status_code == 403
     rate_limit.assert_not_called()
+
+def test_malformed_request_is_logged_and_not_forwarded(monkeypatch):
+    events = []
+    malformed_request = AsyncMock()
+    monkeypatch.setattr(gateway, "is_banned", lambda ip: False)
+    monkeypatch.setattr(gateway, "is_allowed", lambda ip: True)
+    monkeypatch.setattr(
+            gateway,
+            "log_event",
+            lambda *event: events.append(event),
+        )
+    monkeypatch.setattr(gateway.client, "get", malformed_request)
+    response = client.get("/gateway/orders")
+    assert response.status_code == 422
+    malformed_request.assert_not_awaited()
+    assert events == [("testclient","/orders","blocked","incorrect format")]
+
 
 
 def test_allowed_request_is_logged_and_forwarded(monkeypatch,customer_id:int=579):
@@ -85,7 +112,7 @@ def test_missing_gateway_signature(monkeypatch,customer_id = 579):
     forward = AsyncMock()
     monkeypatch.setattr(target_main.client, "get", forward)
     response = target_client.get(f"/orders",params=params)
-    assert response.status_code == 401
+    assert response.status_code == 403
     forward.assert_not_awaited()
 
 def test_invalid_gateway_signature(monkeypatch,customer_id = 579):
@@ -102,7 +129,7 @@ def test_invalid_gateway_signature(monkeypatch,customer_id = 579):
     forward = AsyncMock()
     monkeypatch.setattr(target_main.client, "get", forward)
     response = target_client.get(f"/orders",params=params,headers=headers)
-    assert response.status_code == 401
+    assert response.status_code == 403
     forward.assert_not_awaited()
 
 def test_signature_with_invalid_route(monkeypatch,customer_id = 579):
@@ -118,5 +145,5 @@ def test_signature_with_invalid_route(monkeypatch,customer_id = 579):
     forward = AsyncMock()
     monkeypatch.setattr(target_main.client, "get", forward)
     response = target_client.get(f"/orders",params=params,headers=headers)
-    assert response.status_code == 401
+    assert response.status_code == 403
     forward.assert_not_awaited()

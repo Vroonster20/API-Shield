@@ -2,11 +2,20 @@ import asyncio
 
 import httpx
 
+from app.core.config import settings
+from app.db import database
 from app.fuzzing.fuzz_runner import FUZZ_CASES, run_fuzz_suite
+from app.security import rate_limiter
 from main import app
 
 
-def test_fuzz_suite_reports_real_gateway_statuses():
+def test_fuzz_suite_reports_real_gateway_statuses(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "db_path", str(tmp_path / "shield.db"))
+    monkeypatch.setattr(settings, "rate_limit_requests", len(FUZZ_CASES))
+    monkeypatch.setattr(settings, "rate_limit_window_seconds", 60)
+    monkeypatch.setattr(rate_limiter, "_counts", {})
+    database.create_tables()
+
     results = asyncio.run(
         run_fuzz_suite(
             "http://gateway.test/",

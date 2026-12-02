@@ -13,8 +13,7 @@ from httpx import AsyncClient
 import bcrypt
 from datetime import datetime
 from contextlib import asynccontextmanager
-from dotenv import load_dotenv
-from app.security.signing import validateKey
+from app.security.signing import validateSignature
 
 import uvicorn
 
@@ -57,7 +56,7 @@ async def login(data:Request):
     body = await data.json()
     signature = data.headers.get("Gateway-Signature")
     body_for_verification = await data.body()
-    validateKey(given_sig=signature,request_body=body_for_verification)
+    validateSignature(given_sig=signature,request_body=body_for_verification)
 
     given_user = body.get("username")
     user = check_username(given_user)
@@ -98,7 +97,7 @@ async def login(data:Request):
 async def get_orders(request:Request):
     signature = request.headers.get("Gateway-Signature")
     raw_body = await request.body()
-    validateKey(given_sig=signature,request_body=raw_body)
+    validateSignature(given_sig=signature,request_body=raw_body)
     params = dict(request.query_params)
     cust_id = params.get("Customer ID")
     if cust_id is None:
@@ -135,7 +134,7 @@ async def get_orders(request:Request):
 async def order(request:Request):
     signature = request.headers.get("Gateway-Signature")
     body_for_verification = await request.body()
-    validateKey(given_sig=signature,request_body=body_for_verification)
+    validateSignature(given_sig=signature,request_body=body_for_verification)
 
     data = await request.json()
     with get_target_db() as conn:
@@ -161,7 +160,7 @@ async def payments_webhook(request:Request):
     #checks for signature from gateway
     signature = request.headers.get("Gateway-Signature")
     body = await request.body()
-    validateKey(given_sig=signature,request_body=body)
+    validateSignature(given_sig=signature,request_body=body)
     try:
         data = await request.json()
     except Exception:
