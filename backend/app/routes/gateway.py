@@ -73,7 +73,7 @@ async def gateway_login(request: Request):
         LoginAttempt.model_validate_json(body)
     except ValidationError:
         log_event(ip,"/login","blocked","incorrect format")
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,detail="Unable to process request")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     log_event(ip,"/login","allowed")
 
     #FORWARDING Request to target API
@@ -106,7 +106,7 @@ async def gateway_get_orders(request:Request):
     params = dict(request.query_params)
     if "Customer ID" not in params.keys() or len(params.keys())> 1:
         log_event(ip,"/orders","blocked","incorrect format")
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,detail="Unable to process request")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     log_event(ip,"/orders","allowed")
     raw_body = await request.body()
 
@@ -142,7 +142,7 @@ async def gateway_place_orders(request:Request):
         Order.model_validate_json(body)
     except ValidationError:
         log_event(ip,"/db/orders","blocked","incorrect format")
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,detail="Unable to process request")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     log_event(ip,"/db/orders","allowed")
 
     signature = createSignature(request_body=body,route=route)
@@ -176,7 +176,7 @@ async def gateway_payments(request:Request):
         PaymentBody.model_validate_json(body)
     except ValidationError:
         log_event(ip,"/webhooks/payments","blocked","incorrect format")
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,detail="Unable to process request")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     log_event(ip,"/webhooks/payments","allowed")
 
     signature = createSignature(request_body=body,route=route)
