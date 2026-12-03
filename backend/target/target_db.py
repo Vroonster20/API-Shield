@@ -5,7 +5,6 @@ independent, as a real protected app would be.
 """
 import sqlite3
 from contextlib import contextmanager
-from faker import Faker
 import csv
 import bcrypt
 import datetime
@@ -25,15 +24,16 @@ def get_target_db():
 def create_target_tables():
     with get_target_db() as conn:
         conn.execute("""
-            DROP TABLE IF EXISTS users;
-        """)
-        conn.execute("""
             CREATE TABLE IF NOT EXISTS users (
                             id INTEGER PRIMARY KEY AUTOINCREMENT,
                             username TEXT UNIQUE NOT NULL,
-                            password TEXT NOT NULL
+                            password TEXT NOT NULL,
+                            customer_id INTEGER UNIQUE NOT NULL
                         )
         """)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "customer_id" not in columns:
+            conn.execute("ALTER TABLE users ADD COLUMN customer_id INTEGER")
         columns = (
             "Customer ID",
             "Customer Status",
@@ -78,20 +78,27 @@ def create_target_tables():
         """)
     
 def fill_user_table():
-    fake = Faker()
     with get_target_db() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(users)").fetchall()}
+        has_customer_id = "customer_id" in columns
         test_user = "johnsmith"
         test_pass = b'$2b$12$.t3J/Xbu82Oyzde/5v/xGuUjvSIfw97Xz3pQnSvY1zm0RtFTfiQ4O'
-        test_data = (test_user,test_pass)
-        conn.execute("INSERT INTO users (username,password) VALUES (?,?)", test_data)
+        if has_customer_id:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (username,password,customer_id) VALUES (?,?,?)",
+                (test_user, test_pass, 1001),
+            )
         for i in range(1,10):
-            fake_user = fake.user_name()
-            gen_pass = fake.password(length=8)
+            fake_user = f"user{i}"
+            gen_pass = f"password{i}"
             salt = bcrypt.gensalt()
             enc_pass = str.encode(gen_pass)
             fake_pass = bcrypt.hashpw(enc_pass,salt)
-            user_data = (fake_user,fake_pass)
-            conn.execute("INSERT INTO users (username,password) VALUES (?,?)", user_data)
+            if has_customer_id:
+                user_data = (fake_user,fake_pass,1100+i)
+                conn.execute("INSERT OR IGNORE INTO users (username,password,customer_id) VALUES (?,?,?)", user_data)
+            else:
+                conn.execute("INSERT OR IGNORE INTO users (username,password) VALUES (?,?)", (fake_user, fake_pass))
             conn.commit()
 
 def addwebhook(event_id, recieved: datetime.datetime):

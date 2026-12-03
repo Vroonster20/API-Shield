@@ -6,9 +6,11 @@ from contextlib import contextmanager
 
 import bcrypt
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from target import target_db, target_main
+from app.security.signing import create_user_token, verify_user_token
 
 
 TEST_KEY = "ab" * 32
@@ -75,11 +77,11 @@ def test_valid_login(login_client, capsys, caplog):
     )
 
     assert response.status_code == 200
-    assert response.json() == {
-        "access_token": "mock access token",
-        "token_type": "bearer",
-        "username": "alice",
-    }
+    body = response.json()
+    assert body["token_type"] == "bearer"
+    assert body["username"] == "alice"
+    assert body["access_token"] != "mock access token"
+    assert body["access_token"].count(".") == 1
 
     captured = capsys.readouterr()
     output = captured.out + captured.err + caplog.text
@@ -116,3 +118,50 @@ def test_invalid_login(login_client, payload, capsys, caplog):
     assert TEST_PASSWORD not in output
     assert "wrong-password" not in output
     assert "$2b$" not in output
+
+
+def signed_get(client, path, token=None):
+    body = b""
+    signature = hmac.new(
+        bytes.fromhex(TEST_KEY),
+        body,
+        hashlib.sha256,
+    ).hexdigest()
+    headers = {"Gateway-Signature": signature}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    return client.get(path, headers=headers)
+
+
+def test_valid_bearer_token_is_accepted(login_client):
+    token = post_login(
+        login_client,
+        {"username": "alice", "password": TEST_PASSWORD},
+    ).json()["access_token"]
+
+    response = signed_get(login_client, "/orders/me", token)
+
+    assert response.status_code == 200
+
+
+@pytest.mark.parametrize("authorization", [None, "Bearer tampered-token", "Bearer "])
+def test_invalid_bearer_token_is_rejected(login_client, authorization):
+    headers = {}
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    body = b""
+    headers["Gateway-Signature"] = hmac.new(
+        bytes.fromhex(TEST_KEY),
+        body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    response = login_client.get("/orders/me", headers=headers)
+
+    assert response.status_code == 401
+
+
+def test_expired_bearer_token_is_rejected(login_client):
+    token = create_user_token("alice", 0, expires_in=-1)
+    response = signed_get(login_client, "/orders/me", token)
+    assert response.status_code == 401
