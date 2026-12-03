@@ -165,3 +165,46 @@ def test_expired_bearer_token_is_rejected(login_client):
     token = create_user_token("alice", 0, expires_in=-1)
     response = signed_get(login_client, "/orders/me", token)
     assert response.status_code == 401
+
+
+def test_user_cannot_read_another_customer_orders(login_client):
+    token = create_user_token("alice", 579)
+    body = b""
+    signature = hmac.new(
+        bytes.fromhex(TEST_KEY),
+        body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    response = login_client.get(
+        "/orders",
+        params={"Customer ID": 580},
+        headers={
+            "Gateway-Signature": signature,
+            "Authorization": f"Bearer {token}",
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_user_cannot_place_order_for_another_customer(login_client):
+    token = create_user_token("alice", 579)
+    body = json.dumps({"cust_id": 580}).encode("utf-8")
+    signature = hmac.new(
+        bytes.fromhex(TEST_KEY),
+        body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    response = login_client.post(
+        "/db/orders",
+        content=body,
+        headers={
+            "Content-Type": "application/json",
+            "Gateway-Signature": signature,
+            "Authorization": f"Bearer {token}",
+        },
+    )
+
+    assert response.status_code == 403

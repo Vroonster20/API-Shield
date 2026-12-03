@@ -155,7 +155,11 @@ async def get_orders(request:Request):
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="no parameter 'Customer ID' specified in request"
         )
-    if int(cust_id) != token_payload["customer_id"]:
+    try:
+        requested_customer_id = int(cust_id)
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=403, detail="customer ID does not match authenticated user")
+    if requested_customer_id != token_payload["customer_id"]:
         raise HTTPException(status_code=403, detail="customer ID does not match authenticated user")
     customer_orders = []
     with target_db_module.get_target_db() as conn:
@@ -224,7 +228,11 @@ async def order(request:Request):
         raise HTTPException(status_code=422, detail="Invalid json format")
     if not isinstance(data, dict):
         raise HTTPException(status_code=422, detail="Invalid json format")
-    if int(data.get("cust_id", -1)) != token_payload["customer_id"]:
+    try:
+        requested_customer_id = int(data.get("cust_id", -1))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=403, detail="customer ID does not match authenticated user")
+    if requested_customer_id != token_payload["customer_id"]:
         raise HTTPException(status_code=403, detail="customer ID does not match authenticated user")
     with target_db_module.get_target_db() as conn:
         id_check = conn.execute('INSERT INTO orders ("Customer ID","Customer Status","Date Order was Placed","Order ID","Product ID","Quantity Ordered","Total Retail Price for This Order") VALUES (?,?,?,?,?,?,?) RETURNING "Customer ID"',
