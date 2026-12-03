@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from app.core.config import settings
 from app.security.validator import LoginAttempt,Order,PaymentBody
 from app.security.rate_limiter import is_allowed
-from app.security.signing import createSignature
+from app.security.signing import createSignature, verify_user_token
 from app.security.ban_manager import is_banned
 from app.logging.logger import log_event
 import httpx
@@ -19,6 +19,22 @@ from dotenv import load_dotenv
 
 router = APIRouter()
 client = httpx.AsyncClient()
+
+
+def require_user_token(request: Request, ip: str, path: str) -> dict:
+    authorization = request.headers.get("Authorization")
+    if not authorization or not authorization.lower().startswith("bearer "):
+        log_event(ip, path, "blocked", "invalid_token")
+        raise HTTPException(status_code=401, detail="missing or invalid bearer token")
+    parts = authorization.split(None, 1)
+    if len(parts) != 2 or not parts[1].strip():
+        log_event(ip, path, "blocked", "invalid_token")
+        raise HTTPException(status_code=401, detail="missing or invalid bearer token")
+    try:
+        return verify_user_token(parts[1].strip())
+    except HTTPException:
+        log_event(ip, path, "blocked", "invalid_token")
+        raise HTTPException(status_code=401, detail="missing or invalid bearer token")
 
 async def fowardGET(headers:dict[str,str], route:str,params):
     target_url = settings.target_api_url + route
@@ -107,6 +123,7 @@ async def gateway_get_orders(request:Request):
     if "Customer ID" not in params.keys() or len(params.keys())> 1:
         log_event(ip,"/orders","blocked","incorrect format")
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
+    require_user_token(request, ip, "/orders")
     log_event(ip,"/orders","allowed")
     raw_body = await request.body()
 
@@ -123,6 +140,30 @@ async def gateway_get_orders(request:Request):
                 status_code=response.status_code,
                 headers = response.headers  
         )
+
+
+@router.get("/orders/me")
+async def gateway_get_my_orders(request: Request):
+    route_str = "/orders/me"
+    if not request.client:
+        raise ValueError("No client found for API request")
+    ip = request.client.host
+    if is_banned(ip):
+        log_event(ip, "/orders/me", "blocked", "banned")
+        raise HTTPException(status_code=403, detail="IP banned")
+    if not is_allowed(ip):
+        log_event(ip, "/orders/me", "blocked", "rate_limit")
+        raise HTTPException(status_code=429, detail="IP ratelimited")
+    require_user_token(request, ip, "/orders/me")
+    log_event(ip, "/orders/me", "allowed")
+
+    body = await request.body()
+    signature = createSignature(request_body=body, route=b"/orders/me")
+    headers = dict(request.headers)
+    headers.pop("host", None)
+    headers["Gateway-Signature"] = signature
+    response = await fowardGET(headers=headers, route="/orders/me", params=request.query_params)
+    return Response(content=response.content, status_code=response.status_code, headers=response.headers)
 
 @router.post("/db/orders")
 async def gateway_place_orders(request:Request):
@@ -143,6 +184,7 @@ async def gateway_place_orders(request:Request):
     except ValidationError:
         log_event(ip,"/db/orders","blocked","incorrect format")
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
+    require_user_token(request, ip, "/db/orders")
     log_event(ip,"/db/orders","allowed")
 
     signature = createSignature(request_body=body,route=route)

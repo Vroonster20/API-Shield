@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from app.core.config import settings
 from app.db import database
 from app.routes import gateway
-from app.security.signing import createSignature
+from app.security.signing import createSignature, create_user_token
 from target import target_main
 from main import app
 
@@ -77,7 +77,12 @@ def test_allowed_request_is_logged_and_forwarded(monkeypatch,customer_id:int=579
     forward = AsyncMock(return_value=httpx.Response(200, content=b"[]"))
     monkeypatch.setattr(gateway.client, "get", forward)
 
-    response = client.get(f"/gateway/orders",params=params)
+    token = create_user_token("alice", customer_id)
+    response = client.get(
+        "/gateway/orders",
+        params=params,
+        headers={"Authorization": f"Bearer {token}"},
+    )
 
     assert response.status_code == 200
     forward.assert_awaited_once()
@@ -147,3 +152,52 @@ def test_signature_with_invalid_route(monkeypatch,customer_id = 579):
     response = target_client.get(f"/orders",params=params,headers=headers)
     assert response.status_code == 403
     forward.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "authorization",
+    [None, "Bearer tampered-token"],
+)
+def test_protected_gateway_route_rejects_missing_or_tampered_token(
+    monkeypatch,
+    authorization,
+):
+    events = []
+    monkeypatch.setattr(gateway, "is_banned", lambda ip: False)
+    monkeypatch.setattr(gateway, "is_allowed", lambda ip: True)
+    monkeypatch.setattr(gateway, "log_event", lambda *event: events.append(event))
+    forward = AsyncMock()
+    monkeypatch.setattr(gateway.client, "get", forward)
+
+    headers = {}
+    if authorization is not None:
+        headers["Authorization"] = authorization
+    response = client.get(
+        "/gateway/orders",
+        params={"Customer ID": 579},
+        headers=headers,
+    )
+
+    assert response.status_code == 401
+    forward.assert_not_awaited()
+    assert events == [("testclient", "/orders", "blocked", "invalid_token")]
+
+
+def test_expired_gateway_token_is_rejected_and_not_forwarded(monkeypatch):
+    events = []
+    monkeypatch.setattr(gateway, "is_banned", lambda ip: False)
+    monkeypatch.setattr(gateway, "is_allowed", lambda ip: True)
+    monkeypatch.setattr(gateway, "log_event", lambda *event: events.append(event))
+    forward = AsyncMock()
+    monkeypatch.setattr(gateway.client, "get", forward)
+    token = create_user_token("alice", 579, expires_in=-1)
+
+    response = client.get(
+        "/gateway/orders",
+        params={"Customer ID": 579},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+
+    assert response.status_code == 401
+    forward.assert_not_awaited()
+    assert events == [("testclient", "/orders", "blocked", "invalid_token")]
