@@ -19,9 +19,14 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str
 
+    admin_login_attempt_limit: int = 5
+    admin_login_window_seconds: int = 60
+
     @field_validator("admin_password")
     @classmethod
     def validate_password(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("admin_password cannot be blank")
         if len(v) < 12:
             raise ValueError("admin_password must be at least 12 characters long")
         if v.lower() in {"password", "admin", "changeme"}:

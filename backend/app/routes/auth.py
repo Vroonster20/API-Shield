@@ -7,11 +7,12 @@ dependency (e.g. require_admin) that other admin routes can depend on
 to reject unauthenticated requests.
 
 """
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Response, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from app.core.config import settings
 import secrets
 import time
+import bcrypt
 from pydantic import BaseModel, Field
 
 router = APIRouter()
@@ -20,21 +21,44 @@ security_scheme = HTTPBearer(auto_error=False)
 
 ACTIVE_SESSIONS: dict[str, dict] = {}
 SESSION_LIFETIME_SECONDS = 3600
+ADMIN_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
 
 class LoginRequest(BaseModel):
     username: str = Field(..., description="The user's account username")
     password: str = Field(..., description="The account password")
 
 @router.post("/login")
-def login(login_data: LoginRequest, response: Response):
+def login(login_data: LoginRequest, response: Response, request: Request):
+    ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    attempts = ADMIN_LOGIN_ATTEMPTS.setdefault(ip, [])
+    attempts[:] = [
+        attempted_at
+        for attempted_at in attempts
+        if attempted_at > now - settings.admin_login_window_seconds
+    ]
+    if len(attempts) >= settings.admin_login_attempt_limit:
+        raise HTTPException(status_code=429, detail="Too many login attempts")
+
+    attempts.append(now)
     username = login_data.username
     password = login_data.password
 
     is_username_valid = secrets.compare_digest(username.encode("utf-8"), settings.admin_username.encode("utf-8"))
-    is_password_valid = secrets.compare_digest(password.encode("utf-8"), settings.admin_password.encode("utf-8"))
+    if settings.admin_password.startswith("$2"):
+        try:
+            is_password_valid = bcrypt.checkpw(
+                password.encode("utf-8"),
+                settings.admin_password.encode("utf-8"),
+            )
+        except (TypeError, ValueError):
+            is_password_valid = False
+    else:
+        is_password_valid = secrets.compare_digest(password.encode("utf-8"), settings.admin_password.encode("utf-8"))
 
     if not is_username_valid or not is_password_valid:
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    ADMIN_LOGIN_ATTEMPTS.pop(ip, None)
     
     # issue a session token/cookie here
     session_token = secrets.token_hex(32)

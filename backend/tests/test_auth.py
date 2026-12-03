@@ -10,7 +10,13 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings, settings
-from app.routes.auth import ACTIVE_SESSIONS, require_admin, router
+from app.routes.auth import (
+    ACTIVE_SESSIONS,
+    ADMIN_LOGIN_ATTEMPTS,
+    require_admin,
+    router,
+)
+from app.security.password_tools import generate_admin_password_hash
 
 app = FastAPI()
 app.include_router(router, prefix="/admin")
@@ -37,6 +43,7 @@ client = TestClient(app)
 def clear_sessions():
     """Runs before every test so tokens from one test can't leak into another."""
     ACTIVE_SESSIONS.clear()
+    ADMIN_LOGIN_ATTEMPTS.clear()
 
 def get_token() -> str:
     """Log in with the real admin credentials and return the token."""
@@ -144,3 +151,34 @@ def test_expired_token_is_removed_from_active_sessions(mock_time):
     client.get("/protected", headers=auth_header(token))
 
     assert token not in ACTIVE_SESSIONS
+
+
+def test_bcrypt_admin_password_hash_works(monkeypatch):
+    password = "p04-valid-admin-password"
+    monkeypatch.setattr(settings, "admin_password", generate_admin_password_hash(password))
+
+    response = client.post(
+        "/admin/login",
+        json={"username": settings.admin_username, "password": password},
+    )
+
+    assert response.status_code == 200
+
+
+def test_admin_login_limit_returns_429(monkeypatch):
+    monkeypatch.setattr(settings, "admin_login_attempt_limit", 5)
+    monkeypatch.setattr(settings, "admin_login_window_seconds", 60)
+
+    for _ in range(5):
+        response = client.post(
+            "/admin/login",
+            json={"username": settings.admin_username, "password": "wrong-password"},
+        )
+        assert response.status_code == 401
+
+    blocked = client.post(
+        "/admin/login",
+        json={"username": settings.admin_username, "password": "wrong-password"},
+    )
+
+    assert blocked.status_code == 429
