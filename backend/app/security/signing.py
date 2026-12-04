@@ -1,12 +1,14 @@
 import hmac
 import hashlib
 import os
+from os import urandom
 import base64
 import json
 import time
 import secrets
 from dotenv import load_dotenv
 from fastapi import HTTPException,status
+from app.security.nonce import isReplayed
 
 
 def get_signing_key() -> bytes:
@@ -65,7 +67,10 @@ def verify_user_token(token: str) -> dict:
     except (ValueError, KeyError, TypeError, json.JSONDecodeError, base64.binascii.Error):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="invalid or expired token")
 
-def createSignature(request_body,route:bytes):
+def getNonce() -> str:
+    return secrets.token_hex(16)
+
+def createSignature(request_body:bytes,route:bytes):
     current_file = os.path.abspath(__file__)
     
     dir_lvl_1 = os.path.dirname(current_file)
@@ -75,15 +80,18 @@ def createSignature(request_body,route:bytes):
     load_dotenv(dotenv_path=env_path)
     
     hex_secret = os.getenv("SHARED_SECRET_KEY")
+    nonce_str = getNonce()
+    nonce_bytes = nonce_str.encode(encoding="utf-8")
+
     
     if hex_secret is None:
         raise ValueError("Critical Error: 'SHARED_SECRET_KEY' environment variable is not set.")
     elif hex_secret == "":
         raise ValueError("Critical Error: 'SHARED_SECRET_KEY' environment variable is empty")
-    signature = hmac.new(bytes.fromhex(hex_secret),request_body + route,hashlib.sha256).hexdigest()
-    return signature
+    signature = hmac.new(bytes.fromhex(hex_secret),request_body + route+ nonce_bytes,hashlib.sha256).hexdigest()
+    return signature,nonce_str
 
-def validateSignature(given_sig:str|None,request_body:bytes):
+def validateSignature(given_sig:str|None,request_body:bytes,route:bytes, nonce:str):
     if given_sig is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -98,12 +106,18 @@ def validateSignature(given_sig:str|None,request_body:bytes):
     load_dotenv(dotenv_path=env_path)
         
     hex_secret = os.getenv("SHARED_SECRET_KEY")
+    nonce_bytes = nonce.encode("utf-8")
 
     if not hex_secret:
         raise EnvironmentError("Critical Error: 'SHARED_SECRET_KEY' environment variable is not set.")
     elif hex_secret == "":
         raise ValueError("Critical Error: 'SHARED_SECRET_KEY' environment variable is empty")
-    computed_hmac = hmac.new(bytes.fromhex(hex_secret),request_body,hashlib.sha256).hexdigest()
+    elif isReplayed(nonce):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Request has been replayed"
+        )
+    computed_hmac = hmac.new(bytes.fromhex(hex_secret),request_body+route+nonce_bytes,hashlib.sha256).hexdigest()
     verify_hmac = hmac.compare_digest(computed_hmac,given_sig)
     if not verify_hmac:
         raise HTTPException(

@@ -58,7 +58,7 @@ def test_malformed_request_is_logged_and_not_forwarded(monkeypatch):
     response = client.get("/gateway/orders")
     assert response.status_code == 422
     malformed_request.assert_not_awaited()
-    assert events == [("testclient","/orders","blocked","incorrect format")]
+    assert events == [("testclient","/orders","blocked","invalid_input")]
 
 
 
@@ -108,7 +108,7 @@ def test_rate_limited_request_is_logged_and_not_forwarded(monkeypatch,customer_i
 
     assert response.status_code == 429
     forward.assert_not_awaited()
-    assert events == [("testclient", "/orders", "blocked", "rate-limited")]
+    assert events == [("testclient", "/orders", "blocked", "rate_limit")]
 
 def test_missing_gateway_signature(monkeypatch,customer_id = 579):
     params = {
@@ -140,7 +140,7 @@ def test_invalid_gateway_signature(monkeypatch,customer_id = 579):
 def test_signature_with_invalid_route(monkeypatch,customer_id = 579):
     body= b""
     route=b"/login"
-    signature = createSignature(request_body=body,route=route)
+    signature,_ = createSignature(request_body=body,route=route)
     params = {
         "Customer ID":customer_id
     }
@@ -152,6 +152,46 @@ def test_signature_with_invalid_route(monkeypatch,customer_id = 579):
     response = target_client.get(f"/orders",params=params,headers=headers)
     assert response.status_code == 403
     forward.assert_not_awaited()
+
+def test_request_with_missing_nonce(monkeypatch,customer_id=579):
+    route = b"/orders"
+    body = b""
+    signature,_ = createSignature(request_body=body,route=route)
+    params = {
+        "Customer ID":customer_id        
+    }
+    headers = {
+        "Gateway-Signature": signature
+    }
+    forward = AsyncMock()
+    monkeypatch.setattr(target_main.client, "get", forward)
+    response = target_client.get(f"/orders",params=params,headers=headers)
+    assert response.status_code == 403
+    forward.assert_not_awaited()
+
+def test_replay_request_is_rejected(monkeypatch,customer_id=579):
+    route = b"/orders"
+    body = b""
+    signature,nonce= createSignature(request_body=body,route=route)
+    token = create_user_token("alice",579)
+    params = {
+        "Customer ID":customer_id        
+    }
+    headers = {
+        "Gateway-Signature": signature,
+        "Nonce": nonce,
+        "Authorization" : f"Bearer {token}"
+    }
+    forward = AsyncMock()
+    replay = AsyncMock()
+    monkeypatch.setattr(target_main.client, "get", forward)
+    og_response = target_client.get(f"/orders",params=params,headers=headers)
+    monkeypatch.setattr(target_main.client, "get", replay)
+    replayed_response = target_client.get(f"/orders",params=params,headers=headers)
+
+    assert og_response.status_code == 200
+    assert replayed_response.status_code == 403
+    replay.assert_not_awaited()
 
 
 @pytest.mark.parametrize(

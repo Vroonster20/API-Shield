@@ -91,14 +91,27 @@ def health():
     return {"status": "ok"}
 
 @app.post("/login")
-async def login(data:Request): 
+async def login(data:Request):
+    route=b"/login"
     try:
         body = await data.json()
     except Exception:
         raise HTTPException(status_code=401, detail="incorrect username or password")
     signature = data.headers.get("Gateway-Signature")
+    nonce = data.headers.get("Nonce")
+    if nonce is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Request missing verification data"
+        )
+    #nonce = bytes.fromhex(nonce)
     body_for_verification = await data.body()
-    validateSignature(given_sig=signature,request_body=body_for_verification)
+    validateSignature(
+        given_sig=signature,
+        request_body=body_for_verification,
+        route=route,
+        nonce=nonce
+    )
 
     invalid_credentials = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -144,9 +157,22 @@ async def login(data:Request):
 
 @app.get("/orders")
 async def get_orders(request:Request):
+    route = b"/orders"
     signature = request.headers.get("Gateway-Signature")
     raw_body = await request.body()
-    validateSignature(given_sig=signature,request_body=raw_body)
+    nonce = request.headers.get("Nonce")
+    if nonce is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Request missing verification data"
+        )
+    #nonce = bytes.fromhex(nonce)
+    validateSignature(
+        given_sig=signature,
+        request_body=raw_body,
+        route=route,
+        nonce=nonce
+    )
     token_payload = bearer_payload(request)
     params = dict(request.query_params)
     cust_id = params.get("Customer ID")
@@ -189,9 +215,21 @@ async def get_orders(request:Request):
 
 @app.get("/orders/me")
 async def get_my_orders(request: Request):
+    route = b"/orders/me"
     signature = request.headers.get("Gateway-Signature")
     raw_body = await request.body()
-    validateSignature(given_sig=signature, request_body=raw_body)
+    nonce = request.headers.get("Nonce")
+    if nonce is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Request missing verification data"
+        )
+    validateSignature(
+        given_sig=signature,
+        request_body=raw_body,
+        route=route,
+        nonce=nonce
+    )
     token_payload = bearer_payload(request)
     customer_id = token_payload["customer_id"]
     customer_orders = []
@@ -217,9 +255,22 @@ async def get_my_orders(request: Request):
             
 @app.post("/db/orders")
 async def order(request:Request):
+    route=b"/db/orders"
     signature = request.headers.get("Gateway-Signature")
     body_for_verification = await request.body()
-    validateSignature(given_sig=signature,request_body=body_for_verification)
+    nonce = request.headers.get("Nonce")
+    if nonce is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Request missing verification data"
+        )
+    #nonce = bytes.fromhex(nonce)
+    validateSignature(
+        given_sig=signature,
+        request_body=body_for_verification,
+        route=route,
+        nonce=nonce
+    )
     token_payload = bearer_payload(request)
 
     try:
@@ -253,11 +304,23 @@ async def order(request:Request):
 
 @app.post("/webhooks/payments",status_code=status.HTTP_200_OK)
 async def payments_webhook(request:Request):
-    
+    route = b"/webhooks/payments"
     #checks for signature from gateway
     signature = request.headers.get("Gateway-Signature")
     body = await request.body()
-    validateSignature(given_sig=signature,request_body=body)
+    nonce = request.headers.get("Nonce")
+    if nonce is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Request missing verification data"
+        )
+    #nonce = bytes.fromhex(nonce)
+    validateSignature(
+        given_sig=signature,
+        request_body=body,
+        route=route,
+        nonce=nonce
+    )
     try:
         data = await request.json()
     except Exception:

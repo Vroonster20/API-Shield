@@ -100,11 +100,12 @@ async def gateway_login(request: Request):
         log_event(ip,"/login","blocked",reason)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     #FORWARDING Request to target API
-    signature = createSignature(request_body=body,route=route)
+    signature,nonce = createSignature(request_body=body,route=route)
 
     headers = dict(request.headers)
     headers.pop("host", None)
     headers["Gateway-Signature"] = signature
+    headers["Nonce"] = nonce
 
     response = await fowardPOST(body=body,headers=headers,route=route_str,method=request.method)
     if response.status_code == 401:
@@ -141,11 +142,12 @@ async def gateway_get_orders(request:Request):
     log_event(ip,"/orders","allowed")
     raw_body = await request.body()
 
-    signature = createSignature(request_body=raw_body,route=route)
+    signature,nonce = createSignature(request_body=raw_body,route=route)
 
     headers = dict(request.headers)
     headers.pop("host", None)
     headers["Gateway-Signature"] = signature
+    headers["Nonce"] = nonce
 
     response = await fowardGET(headers=headers,route=route_str,params=request.query_params)
 
@@ -173,11 +175,12 @@ async def gateway_get_my_orders(request: Request):
     log_event(ip, "/orders/me", "allowed")
 
     body = await request.body()
-    signature = createSignature(request_body=body, route=b"/orders/me")
+    signature,nonce = createSignature(request_body=body, route=b"/orders/me")
     headers = dict(request.headers)
     headers.pop("host", None)
     headers["Gateway-Signature"] = signature
-    response = await fowardGET(headers=headers, route="/orders/me", params=request.query_params)
+    headers["Nonce"] = nonce
+    response = await fowardGET(headers=headers, route=route_str, params=request.query_params)
     return Response(content=response.content, status_code=response.status_code, headers=response.headers)
 
 @router.post("/db/orders")
@@ -204,11 +207,12 @@ async def gateway_place_orders(request:Request):
     require_user_token(request, ip, "/db/orders")
     log_event(ip,"/db/orders","allowed")
 
-    signature = createSignature(request_body=body,route=route)
+    signature,nonce = createSignature(request_body=body,route=route)
 
     headers = dict(request.headers)
     headers.pop("host", None)
     headers["Gateway-Signature"] = signature
+    headers["Nonce"] = nonce
     
     response = await fowardPOST(body=body,headers=headers,route=route_str,method=request.method)
     return Response(
@@ -240,11 +244,12 @@ async def gateway_payments(request:Request):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     log_event(ip,"/webhooks/payments","allowed")
 
-    signature = createSignature(request_body=body,route=route)
+    signature,nonce = createSignature(request_body=body,route=route)
 
     headers = dict(request.headers)
     headers.pop("host", None)
     headers["Gateway-Signature"] = signature
+    headers["Nonce"] = nonce
     
     response = await fowardPOST(body=body,headers=headers,route=route_str,method=request.method)
     return Response(

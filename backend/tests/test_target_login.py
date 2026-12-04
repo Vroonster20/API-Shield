@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import json
+import secrets
 import sqlite3
 from contextlib import contextmanager
 
@@ -10,7 +11,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from target import target_db, target_main
-from app.security.signing import create_user_token, verify_user_token
+from app.security.signing import create_user_token, verify_user_token,getNonce,createSignature
 
 
 TEST_KEY = "ab" * 32
@@ -54,9 +55,12 @@ def login_client(tmp_path, monkeypatch):
 
 def post_login(client, payload):
     body = json.dumps(payload).encode("utf-8")
+    nonce = getNonce()
+    nonce_bytes = nonce.encode(encoding="utf-8")
+    route=b"/login"
     signature = hmac.new(
         bytes.fromhex(TEST_KEY),
-        body,
+        body+route+nonce_bytes,
         hashlib.sha256,
     ).hexdigest()
 
@@ -66,6 +70,7 @@ def post_login(client, payload):
         headers={
             "Content-Type": "application/json",
             "Gateway-Signature": signature,
+            "Nonce": nonce,
         },
     )
 
@@ -122,12 +127,12 @@ def test_invalid_login(login_client, payload, capsys, caplog):
 
 def signed_get(client, path, token=None):
     body = b""
-    signature = hmac.new(
-        bytes.fromhex(TEST_KEY),
-        body,
-        hashlib.sha256,
-    ).hexdigest()
-    headers = {"Gateway-Signature": signature}
+    path_bytes = path.encode("utf-8")
+    signature,nonce = createSignature(body,path_bytes)
+    headers = {
+        "Gateway-Signature": signature,
+        "Nonce":nonce,
+    }
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     return client.get(path, headers=headers)
@@ -150,11 +155,9 @@ def test_invalid_bearer_token_is_rejected(login_client, authorization):
     if authorization is not None:
         headers["Authorization"] = authorization
     body = b""
-    headers["Gateway-Signature"] = hmac.new(
-        bytes.fromhex(TEST_KEY),
-        body,
-        hashlib.sha256,
-    ).hexdigest()
+    signature,nonce = createSignature(body,route=b"/orders/me")
+    headers["Gateway-Signature"] = signature
+    headers["Nonce"] = nonce
 
     response = login_client.get("/orders/me", headers=headers)
 
