@@ -50,6 +50,8 @@ const settingKeys = [
   "rate_limit_requests",
   "rate_limit_window_seconds",
   "ban_duration_seconds",
+  "abuse_threshold",
+  "abuse_window_seconds",
 ] as const;
 
 type SettingKey = (typeof settingKeys)[number];
@@ -67,6 +69,14 @@ const settingLabels: Record<SettingKey, { label: string; help: string }> = {
   ban_duration_seconds: {
     label: "Ban duration",
     help: "How long an IP ban lasts, in seconds.",
+  },
+  abuse_threshold: {
+    label: "Abuse violation threshold",
+    help: "Violations required within the abuse window to trigger an automatic ban.",
+  },
+  abuse_window_seconds: {
+    label: "Abuse window",
+    help: "Window length, in seconds, used to count violations.",
   },
 };
 
@@ -104,6 +114,23 @@ function StatusBadge({ value }: { value: unknown }) {
       className="capitalize"
     >
       {formatValue(value)}
+    </Badge>
+  );
+}
+
+function SourceBadge({ source }: { source: unknown }) {
+  const normalized = String(source ?? "live").toLowerCase();
+  const label =
+    normalized === "auto"
+      ? "Automatic"
+      : normalized === "demo"
+        ? "Demo"
+        : normalized === "live"
+          ? "Live"
+          : formatValue(source);
+  return (
+    <Badge variant={normalized === "auto" ? "destructive" : normalized === "demo" ? "secondary" : "outline"}>
+      {label}
     </Badge>
   );
 }
@@ -341,6 +368,8 @@ export default function App() {
     rate_limit_requests: "",
     rate_limit_window_seconds: "",
     ban_duration_seconds: "",
+    abuse_threshold: "",
+    abuse_window_seconds: "",
   });
   const [fuzzResults, setFuzzResults] = useState<FuzzResult[]>([]);
   const [search, setSearch] = useState("");
@@ -827,6 +856,7 @@ function OverviewPage({
                     {settings[key] ?? "—"}
                     {settings[key] !== undefined &&
                       key !== "rate_limit_requests" &&
+                      key !== "abuse_threshold" &&
                       " sec"}
                   </span>
                 </div>
@@ -882,11 +912,7 @@ const logColumns = [
   {
     key: "source",
     label: "Source",
-    render: (row: ApiRecord) => (
-      <Badge variant={row.source === "demo" ? "secondary" : "outline"}>
-        {row.source === "demo" ? "Demo" : "Live"}
-      </Badge>
-    ),
+    render: (row: ApiRecord) => <SourceBadge source={row.source} />,
   },
   {
     key: "decision",
@@ -895,7 +921,21 @@ const logColumns = [
       <StatusBadge value={getRecordValue(row, "decision", "status")} />
     ),
   },
-  { key: "reason", label: "Reason" },
+  {
+    key: "reason",
+    label: "Reason",
+    render: (row: ApiRecord) => {
+      const reason = String(row.reason ?? "");
+      const highlighted = ["invalid_token", "replay", "auto_ban"].includes(reason);
+      return highlighted ? (
+        <Badge variant="destructive" className="font-mono">
+          {reason}
+        </Badge>
+      ) : (
+        formatValue(reason)
+      );
+    },
+  },
 ];
 
 function LogsPage({
@@ -1017,11 +1057,7 @@ function BansPage({
               {
                 key: "source",
                 label: "Source",
-                render: (row) => (
-                  <Badge variant={row.source === "demo" ? "secondary" : "outline"}>
-                    {row.source === "demo" ? "Demo" : "Live"}
-                  </Badge>
-                ),
+                render: (row) => <SourceBadge source={row.source} />,
               },
               { key: "banned_at", label: "Banned at" },
               { key: "expires_at", label: "Expires at" },
@@ -1079,7 +1115,7 @@ function SettingsPage({
     <>
       <PageHeading
         title="Protection settings"
-        description="Change rate limits and automatic ban duration."
+        description="Change rate limits, abuse thresholds, and automatic ban duration."
       />
       <div className="max-w-3xl">
         <Card>
