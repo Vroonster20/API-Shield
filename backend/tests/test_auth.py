@@ -17,6 +17,7 @@ from app.routes.auth import (
     router,
 )
 from app.security.password_tools import generate_admin_password_hash
+from app.security.abuse import clear_violations
 
 app = FastAPI()
 app.include_router(router, prefix="/admin")
@@ -44,6 +45,7 @@ def clear_sessions():
     """Runs before every test so tokens from one test can't leak into another."""
     ACTIVE_SESSIONS.clear()
     ADMIN_LOGIN_ATTEMPTS.clear()
+    clear_violations()
 
 def get_token() -> str:
     """Log in with the real admin credentials and return the token."""
@@ -168,6 +170,7 @@ def test_bcrypt_admin_password_hash_works(monkeypatch):
 def test_admin_login_limit_returns_429(monkeypatch):
     monkeypatch.setattr(settings, "admin_login_attempt_limit", 5)
     monkeypatch.setattr(settings, "admin_login_window_seconds", 60)
+    monkeypatch.setattr(settings, "abuse_threshold", 100)
 
     for _ in range(5):
         response = client.post(

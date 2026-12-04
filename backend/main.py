@@ -18,7 +18,13 @@ async def lifespan(app: FastAPI):
     if settings.seed_demo_data:
         seed_demo_data()
     saved_rules = get_rules()
-    for key in ("rate_limit_requests", "rate_limit_window_seconds", "ban_duration_seconds"):
+    for key in (
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+        "ban_duration_seconds",
+        "abuse_threshold",
+        "abuse_window_seconds",
+    ):
         if key in saved_rules:
             value = int(saved_rules[key])
             if value < 1:

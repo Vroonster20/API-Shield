@@ -21,6 +21,8 @@ class Settings(BaseSettings):
 
     admin_login_attempt_limit: int = 5
     admin_login_window_seconds: int = 60
+    abuse_threshold: int = 5
+    abuse_window_seconds: int = 60
 
     @field_validator("admin_password")
     @classmethod

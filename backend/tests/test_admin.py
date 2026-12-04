@@ -22,6 +22,8 @@ def restore_runtime_settings():
             "rate_limit_requests",
             "rate_limit_window_seconds",
             "ban_duration_seconds",
+            "abuse_threshold",
+            "abuse_window_seconds",
         )
     }
     ACTIVE_SESSIONS.clear()
@@ -151,6 +153,8 @@ def test_settings_are_read_updated_and_persisted(tmp_path, monkeypatch):
         "rate_limit_requests": 20,
         "rate_limit_window_seconds": 90,
         "ban_duration_seconds": 120,
+        "abuse_threshold": 6,
+        "abuse_window_seconds": 180,
     }
 
     updated = client.put("/admin/settings", json=values, headers=headers)
@@ -171,6 +175,8 @@ def test_settings_reject_non_positive_values(tmp_path, monkeypatch):
             "rate_limit_requests": 0,
             "rate_limit_window_seconds": 60,
             "ban_duration_seconds": 120,
+            "abuse_threshold": 5,
+            "abuse_window_seconds": 60,
         },
         headers=admin_headers(),
     )

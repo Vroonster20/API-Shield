@@ -29,12 +29,16 @@ class SettingsUpdate(BaseModel):
     rate_limit_requests: int = Field(gt=0, strict=True)
     rate_limit_window_seconds: int = Field(gt=0, strict=True)
     ban_duration_seconds: int = Field(gt=0, strict=True)
+    abuse_threshold: int = Field(gt=0, strict=True)
+    abuse_window_seconds: int = Field(gt=0, strict=True)
 
 
 SETTING_KEYS = (
     "rate_limit_requests",
     "rate_limit_window_seconds",
     "ban_duration_seconds",
+    "abuse_threshold",
+    "abuse_window_seconds",
 )
 
 

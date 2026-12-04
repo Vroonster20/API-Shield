@@ -19,11 +19,12 @@ def is_banned(ip: str) -> bool:
     return get_active_ban(ip, now_iso) is not None
 
 
-def ban_ip(ip: str) -> int:
+def ban_ip(ip: str, source: str = "live") -> int:
     now = _utc_now()
     expires_at = now + timedelta(seconds=settings.ban_duration_seconds)
     return insert_ban(
         ip,
         now.isoformat(timespec="microseconds"),
         expires_at.isoformat(timespec="microseconds"),
+        source,
     )

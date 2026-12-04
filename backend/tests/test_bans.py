@@ -6,6 +6,7 @@ import pytest
 from app.core.config import settings
 from app.db import database
 from app.security import ban_manager
+from app.security.abuse import clear_violations, record_violation
 
 
 @pytest.fixture(autouse=True)
@@ -46,3 +47,16 @@ def test_ban_expires(monkeypatch, elapsed, expected):
         ban_manager, "_utc_now", lambda: start + timedelta(seconds=elapsed)
     )
     assert ban_manager.is_banned("192.0.2.1") is expected
+
+
+def test_abuse_bans_exactly_at_threshold(monkeypatch):
+    monkeypatch.setattr(settings, "abuse_threshold", 3)
+    monkeypatch.setattr(settings, "abuse_window_seconds", 60)
+    monkeypatch.setattr(settings, "ban_duration_seconds", 60)
+    clear_violations()
+
+    assert record_violation("198.51.100.10", "invalid_input", "/orders") is False
+    assert record_violation("198.51.100.10", "failed_login", "/login") is False
+    assert record_violation("198.51.100.10", "rate_limit", "/orders") is True
+
+    assert ban_manager.is_banned("198.51.100.10") is True

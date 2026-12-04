@@ -11,6 +11,7 @@ from app.security.validator import LoginAttempt,Order,PaymentBody
 from app.security.rate_limiter import is_allowed
 from app.security.signing import createSignature, verify_user_token
 from app.security.ban_manager import is_banned
+from app.security.abuse import record_violation
 from app.logging.logger import log_event
 import httpx
 from httpx import Timeout,TimeoutException
@@ -26,6 +27,12 @@ def require_user_token(request: Request, ip: str, path: str) -> dict:
     if not authorization or not authorization.lower().startswith("bearer "):
         log_event(ip, path, "blocked", "invalid_token")
         raise HTTPException(status_code=401, detail="missing or invalid bearer token")
+
+
+def abuse_reason(ip: str, path: str, reason: str) -> str:
+    if record_violation(ip, reason, path):
+        return "auto_ban"
+    return reason
     parts = authorization.split(None, 1)
     if len(parts) != 2 or not parts[1].strip():
         log_event(ip, path, "blocked", "invalid_token")
@@ -82,16 +89,16 @@ async def gateway_login(request: Request):
         log_event(ip,"/login","blocked","banned")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="IP banned")
     if not is_allowed(ip):
-        log_event(ip,"/login","blocked","rate-limited")
+        reason = abuse_reason(ip, "/login", "rate_limit")
+        log_event(ip,"/login","blocked",reason)
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="IP ratelimited")
     body = await request.body()
     try:
         LoginAttempt.model_validate_json(body)
     except ValidationError:
-        log_event(ip,"/login","blocked","incorrect format")
+        reason = abuse_reason(ip, "/login", "invalid_input")
+        log_event(ip,"/login","blocked",reason)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
-    log_event(ip,"/login","allowed")
-
     #FORWARDING Request to target API
     signature = createSignature(request_body=body,route=route)
 
@@ -100,6 +107,11 @@ async def gateway_login(request: Request):
     headers["Gateway-Signature"] = signature
 
     response = await fowardPOST(body=body,headers=headers,route=route_str,method=request.method)
+    if response.status_code == 401:
+        reason = abuse_reason(ip, "/login", "failed_login")
+        log_event(ip, "/login", "blocked", reason)
+    else:
+        log_event(ip, "/login", "allowed")
     return Response(
             content=response.content,
             status_code=response.status_code,
@@ -117,11 +129,13 @@ async def gateway_get_orders(request:Request):
         log_event(ip,"/orders","blocked","banned")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="IP banned")
     if not is_allowed(ip):
-        log_event(ip,"/orders","blocked","rate-limited")
+        reason = abuse_reason(ip, "/orders", "rate_limit")
+        log_event(ip,"/orders","blocked",reason)
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="IP ratelimited")
     params = dict(request.query_params)
     if "Customer ID" not in params.keys() or len(params.keys())> 1:
-        log_event(ip,"/orders","blocked","incorrect format")
+        reason = abuse_reason(ip, "/orders", "invalid_input")
+        log_event(ip,"/orders","blocked",reason)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     require_user_token(request, ip, "/orders")
     log_event(ip,"/orders","allowed")
@@ -152,7 +166,8 @@ async def gateway_get_my_orders(request: Request):
         log_event(ip, "/orders/me", "blocked", "banned")
         raise HTTPException(status_code=403, detail="IP banned")
     if not is_allowed(ip):
-        log_event(ip, "/orders/me", "blocked", "rate_limit")
+        reason = abuse_reason(ip, "/orders/me", "rate_limit")
+        log_event(ip, "/orders/me", "blocked", reason)
         raise HTTPException(status_code=429, detail="IP ratelimited")
     require_user_token(request, ip, "/orders/me")
     log_event(ip, "/orders/me", "allowed")
@@ -176,13 +191,15 @@ async def gateway_place_orders(request:Request):
         log_event(ip,"/db/orders","blocked","banned")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="IP banned")
     if not is_allowed(ip):
-        log_event(ip,"/db/orders","blocked","rate-limited")
+        reason = abuse_reason(ip, "/db/orders", "rate_limit")
+        log_event(ip,"/db/orders","blocked",reason)
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="IP ratelimited")
     body = await request.body()
     try:
         Order.model_validate_json(body)
     except ValidationError:
-        log_event(ip,"/db/orders","blocked","incorrect format")
+        reason = abuse_reason(ip, "/db/orders", "invalid_input")
+        log_event(ip,"/db/orders","blocked",reason)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     require_user_token(request, ip, "/db/orders")
     log_event(ip,"/db/orders","allowed")
@@ -211,13 +228,15 @@ async def gateway_payments(request:Request):
         log_event(ip,"/webhooks/payments","blocked","banned")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,detail="IP banned")
     if not is_allowed(ip):
-        log_event(ip,"/webhooks/payments","blocked","rate-limited")
+        reason = abuse_reason(ip, "/webhooks/payments", "rate_limit")
+        log_event(ip,"/webhooks/payments","blocked",reason)
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="IP ratelimited")
     body = await request.body()
     try:
         PaymentBody.model_validate_json(body)
     except ValidationError:
-        log_event(ip,"/webhooks/payments","blocked","incorrect format")
+        reason = abuse_reason(ip, "/webhooks/payments", "invalid_input")
+        log_event(ip,"/webhooks/payments","blocked",reason)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,detail="Unable to process request")
     log_event(ip,"/webhooks/payments","allowed")
 

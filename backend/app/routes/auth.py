@@ -13,6 +13,8 @@ from app.core.config import settings
 import secrets
 import time
 import bcrypt
+from app.security.abuse import record_violation
+from app.logging.logger import log_event
 from pydantic import BaseModel, Field
 
 router = APIRouter()
@@ -57,6 +59,10 @@ def login(login_data: LoginRequest, response: Response, request: Request):
         is_password_valid = secrets.compare_digest(password.encode("utf-8"), settings.admin_password.encode("utf-8"))
 
     if not is_username_valid or not is_password_valid:
+        banned = record_violation(ip, "failed_login", "/admin/login")
+        log_event(ip, "/admin/login", "blocked", "auto_ban" if banned else "failed_login")
+        if banned:
+            raise HTTPException(status_code=403, detail="IP banned")
         raise HTTPException(status_code=401, detail="Invalid credentials")
     ADMIN_LOGIN_ATTEMPTS.pop(ip, None)
     
