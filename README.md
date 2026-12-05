@@ -4,6 +4,45 @@
 
 **Team:** Justin Vroon, Logan Schmidt, Jim Cha, Joshua Chen
 
+## Project 2 report
+
+### API shield v1 (project 1)
+
+**Description:** A gateway that projects and API using various methods such as rate limiting, input validation, and automatic IP bans. We have tested it with a mock API that sits behind it, but have made this generalized enough that it would work on a generic endpoint.
+
+### Below are new features of v2 of API shield (project 2)
+
+Github: [https://github.com/Vroonster20/API-Shield](https://github.com/Vroonster20/API-Shield)
+
+#### Part A: Fix the current security problems
+
+| Task | Short summary of what you did |
+| --- | --- |
+| S00 — Secret handling | Modularized signature creation and verification functions. Ensured correct key is used and application fails gracefully if a key is missing or incorrect |
+| S01 — Gateway forwarding | Designed one function to forward requests for every route. Fixed parameters in get request to be included in body not in route. |
+| S02 — Target signature checks | Added signature checks for every api call and ensured the target rejected any requests that did not come from the gateway. |
+| S03 — Gateway pipeline and logging | |
+| S04 — Target login fixes | Fixed the target login so missing fields and incorrect credentials return the same 401 response. Removed debug prints that exposed passwords and password hashes, and added tests for successful and failed logins. |
+| S05 — Admin credential fixes | Hardened the admin login. Credentials are now compared with secrets.compare_digest, a constant-time check that always compares both fields, so timing can't reveal which one was wrong. Also removed the default “changeme” password, and the app now refuses to start unless ADMIN_PASSWORD is at least 12 characters. Also added a conftest.py and tests so the suite runs with its own test password. |
+| S06 — Tests and dependencies | Gave the gateway and fuzz tests temporary databases so they could run without a database already set up. Also switched the order import to Python’s built-in csv module so the backend could drop pandas from its requirements. |
+
+#### Part B: New features
+
+| Task | Short summary of what you did |
+| --- | --- |
+| P00 — Replay protection | Added TTL cache that stores 16 character string nonces for 300 seconds. Nonce is included in creation HMAC signature The target API checks the received nonce against cache and rejects it if it is in the cache. |
+| P01 — User authentication | Bcrypt use for passwords, login token is given after login. |
+| P02 — Gateway token checks | Add 401 responses and logging invalid tokens |
+| P03 — Object-level authorization | Prevents IDOR, users only can view their own orders, other user orders are forbidden |
+| P04 — Admin hardening | Also uses bcrypt for password. Rate limiting login |
+| P05 — Automatic bans | Bans and logs ips that perform “bad” actions such as repeated login failures. After a certain amount, ban and log that they are banned |
+| P06 — Attack suite | Scripts for testing a certain type of attack against the api endpoint |
+| P07 — Dashboard updates | Shows new settings that are added (p features) |
+
+---
+
+## Project 1 report
+
 API-Shield is a security gateway that sits between clients and an API. It inspects every request, blocks abusive or malformed traffic, and logs what it sees before anything reaches the protected service. We built it and tested it against a small fake e-commerce API that we wrote for this purpose.
 
 ---
