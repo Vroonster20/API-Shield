@@ -11,8 +11,7 @@
 **Description:** A gateway that projects and API using various methods such as rate limiting, input validation, and automatic IP bans. We have tested it with a mock API that sits behind it, but have made this generalized enough that it would work on a generic endpoint.
 
 ### Below are new features of v2 of API shield (project 2)
-
-Github: [https://github.com/Vroonster20/API-Shield](https://github.com/Vroonster20/API-Shield)
+Project 2 is a continuation of v1, the first project. In this one we added new features listed below and found a few bugs/fixes that we applied to bolter or projects again malicious inputs against an API endpoint.
 
 #### Part A: Fix the current security problems
 
